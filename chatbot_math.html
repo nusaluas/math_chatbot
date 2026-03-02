@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Math Trainer Pro - Toko Edukasi</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, onAuthStateChanged, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global Firebase Configuration
+        const firebaseConfig = JSON.parse(window.__firebase_config || '{}');
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'math-trainer-pro-shopping';
+        
+        let app, auth, db, user;
+
+        if (firebaseConfig.apiKey) {
+            app = initializeApp(firebaseConfig);
+            auth = getAuth(app);
+            db = getFirestore(app);
+
+            const initAuth = async () => {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            };
+            initAuth();
+            onAuthStateChanged(auth, (u) => {
+                user = u;
+                if (u) loadHighScore();
+            });
+        }
+
+        // Simpan skor tertinggi ke Firestore
+        window.saveScore = async (score) => {
+            if (!user || !db) return;
+            const userDoc = doc(db, 'artifacts', appId, 'users', user.uid, 'stats', 'overall');
+            const snap = await getDoc(userDoc);
+            const currentHigh = snap.exists() ? snap.data().highScore || 0 : 0;
+            if (score > currentHigh) {
+                await setDoc(userDoc, { highScore: score, lastUpdated: new Date() }, { merge: true });
+            }
+        };
+
+        // Load skor tertinggi secara real-time
+        async function loadHighScore() {
+            if (!user || !db) return;
+            const userDoc = doc(db, 'artifacts', appId, 'users', user.uid, 'stats', 'overall');
+            onSnapshot(userDoc, (doc) => {
+                if (doc.exists()) {
+                    document.getElementById('high-score-val').innerText = doc.data().highScore || 0;
+                }
+            }, (error) => console.error("Firestore Error:", error));
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+        
+        :root {
+            --primary: #2563eb;
+            --primary-light: #dbeafe;
+            --secondary: #10b981;
+        }
+
+        body { 
+            font-family: 'Plus Jakarta Sans', sans-serif; 
+            background-color: #f8fafc; 
+        }
+
+        .chat-container { 
+            height: calc(100vh - 190px); 
+            scrollbar-width: thin;
+            scrollbar-color: #cbd5e1 transparent;
+        }
+
+        .chat-container::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .chat-container::-webkit-scrollbar-thumb {
+            background-color: #cbd5e1;
+            border-radius: 10px;
+        }
+
+        .message-bubble { 
+            max-width: 85%; 
+            animation: slideUp 0.3s ease-out forwards; 
+            opacity: 0;
+        }
+
+        @keyframes slideUp { 
+            from { opacity: 0; transform: translateY(15px); } 
+            to { opacity: 1; transform: translateY(0); } 
+        }
+
+        .typing-dot { 
+            width: 6px; 
+            height: 6px; 
+            background: var(--primary); 
+            border-radius: 50%; 
+            animation: blink 1.4s infinite both; 
+        }
+        .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+        .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+
+        @keyframes blink { 
+            0%, 80%, 100% { opacity: 0; transform: scale(0.8); } 
+            40% { opacity: 1; transform: scale(1.1); } 
+        }
+
+        .glass-effect {
+            background: rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(10px);
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen overflow-hidden text-slate-900">
+
+    <!-- Header -->
+    <header class="bg-white/90 glass-effect border-b p-4 flex justify-between items-center shadow-sm z-20">
+        <div class="flex items-center gap-3">
+            <div class="bg-blue-600 p-2.5 rounded-2xl shadow-lg shadow-blue-100">
+                <i data-lucide="store" class="text-white w-6 h-6"></i>
+            </div>
+            <div>
+                <h1 class="font-extrabold text-slate-800 text-lg leading-tight">Kasir Pintar AI</h1>
+                <p class="text-[10px] text-blue-600 font-bold flex items-center gap-1 uppercase tracking-wider">
+                    <span class="w-1.5 h-1.5 bg-blue-500 rounded-full animate-pulse"></span> Simulasi Belanja Aktif
+                </p>
+            </div>
+        </div>
+        <div class="bg-slate-50 px-4 py-2 rounded-2xl border border-slate-100 text-right">
+            <p class="text-[9px] text-slate-400 uppercase tracking-widest font-black mb-0.5">Rekor Terbaik</p>
+            <p id="high-score-val" class="font-black text-blue-700 text-xl leading-none">0</p>
+        </div>
+    </header>
+
+    <!-- Chat Area -->
+    <main id="chat-box" class="flex-1 overflow-y-auto p-4 md:p-6 space-y-6 chat-container bg-slate-50/30">
+        <!-- Messages will appear here -->
+    </main>
+
+    <!-- Typing & Voice Indicator -->
+    <div id="status-indicator" class="px-6 py-2 hidden flex items-center gap-3">
+        <div class="flex items-center gap-1.5 bg-white border border-blue-50 shadow-sm px-4 py-3 rounded-2xl rounded-bl-none">
+            <div class="typing-dot"></div>
+            <div class="typing-dot"></div>
+            <div class="typing-dot"></div>
+        </div>
+        <div id="voice-label" class="flex items-center gap-2 px-3 py-1.5 bg-blue-50 rounded-full border border-blue-100 hidden">
+            <i data-lucide="mic" class="w-3 h-3 text-blue-500 animate-bounce"></i>
+            <span class="text-[10px] font-bold text-blue-600 uppercase tracking-tight">Kak AI sedang bicara...</span>
+        </div>
+    </div>
+
+    <!-- UI Stats Bar -->
+    <div id="stats-bar" class="bg-white/90 glass-effect border-t px-6 py-3 flex justify-between items-center hidden shadow-[0_-4px_10px_rgba(0,0,0,0.03)] z-10">
+        <div class="flex items-center gap-6">
+            <div class="flex flex-col">
+                <span class="text-[9px] font-black text-slate-400 uppercase tracking-widest">Transaksi</span>
+                <span id="progress-text" class="text-sm font-extrabold text-slate-700">0</span>
+            </div>
+            <div class="flex flex-col">
+                <span class="text-[9px] font-black text-slate-400 uppercase tracking-widest">Koin Terkumpul</span>
+                <span id="current-score" class="text-sm font-extrabold text-blue-600">0</span>
+            </div>
+        </div>
+        <div class="flex gap-2">
+            <button onclick="toggleMute()" id="mute-btn" class="p-2.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-blue-600 transition-all active:scale-90">
+                <i data-lucide="volume-2" class="w-5 h-5"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- Input Area -->
+    <div class="p-4 bg-white border-t z-20">
+        <!-- Level Selector -->
+        <div id="level-selector" class="flex flex-col gap-4 items-center py-6">
+            <p class="text-xs font-black text-slate-400 uppercase tracking-[0.2em]">Pilih Tingkat Toko</p>
+            <div class="flex gap-4">
+                <button onclick="selectLevel(1)" class="group flex flex-col items-center gap-2">
+                    <div class="w-16 h-16 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-lg shadow-emerald-100 group-hover:scale-110 transition-transform">
+                        <i data-lucide="store" class="w-8 h-8"></i>
+                    </div>
+                    <span class="text-[10px] font-bold text-slate-600 uppercase">Warung</span>
+                </button>
+                <button onclick="selectLevel(2)" class="group flex flex-col items-center gap-2">
+                    <div class="w-16 h-16 rounded-2xl bg-blue-500 text-white flex items-center justify-center shadow-lg shadow-blue-100 group-hover:scale-110 transition-transform">
+                        <i data-lucide="shopping-cart" class="w-8 h-8"></i>
+                    </div>
+                    <span class="text-[10px] font-bold text-slate-600 uppercase">Mini Market</span>
+                </button>
+                <button onclick="selectLevel(3)" class="group flex flex-col items-center gap-2">
+                    <div class="w-16 h-16 rounded-2xl bg-purple-500 text-white flex items-center justify-center shadow-lg shadow-purple-100 group-hover:scale-110 transition-transform">
+                        <i data-lucide="building-2" class="w-8 h-8"></i>
+                    </div>
+                    <span class="text-[10px] font-bold text-slate-600 uppercase">Supermarket</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Chat Input -->
+        <div id="input-container" class="flex gap-3 items-center hidden max-w-4xl mx-auto w-full">
+            <input type="number" id="user-input" placeholder="Tulis jawaban koinmu..." 
+                class="flex-1 border-2 border-slate-100 rounded-2xl px-5 py-4 focus:outline-none focus:border-blue-500 transition-all shadow-inner font-bold text-lg placeholder:text-slate-300"
+                onkeypress="if(event.key === 'Enter') sendMessage()">
+            <button onclick="sendMessage()" class="bg-blue-600 hover:bg-blue-700 text-white p-4 rounded-2xl shadow-xl shadow-blue-100 transition-all active:scale-90 flex items-center justify-center">
+                <i data-lucide="send-horizontal" class="w-6 h-6"></i>
+            </button>
+        </div>
+        
+        <!-- Exit Button -->
+        <div id="action-buttons" class="hidden mt-3 max-w-4xl mx-auto w-full">
+            <button onclick="resetGame()" class="w-full bg-slate-50 text-slate-400 py-3 rounded-xl font-bold text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-rose-50 hover:text-rose-500 transition-colors">
+                <i data-lucide="log-out" class="w-3 h-3"></i> Selesaikan Belanja
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const apiKey = ""; // API Key disediakan otomatis
+        const chatBox = document.getElementById('chat-box');
+        const userInput = document.getElementById('user-input');
+        const statusIndicator = document.getElementById('status-indicator');
+        const levelSelector = document.getElementById('level-selector');
+        const inputContainer = document.getElementById('input-container');
+        const statsBar = document.getElementById('stats-bar');
+        const actionButtons = document.getElementById('action-buttons');
+        const voiceLabel = document.getElementById('voice-label');
+        
+        let gameState = {
+            active: false,
+            level: 1,
+            score: 0,
+            questionCount: 0,
+            currentAnswer: null,
+            isMuted: false
+        };
+
+        let currentAudio = null;
+
+        // Inisialisasi Lucide Icons
+        lucide.createIcons();
+
+        function addMessage(text, sender = 'ai') {
+            const wrapper = document.createElement('div');
+            wrapper.className = `flex ${sender === 'user' ? 'justify-end' : 'justify-start'}`;
+            
+            const bubble = document.createElement('div');
+            bubble.className = `message-bubble p-4 rounded-2xl shadow-sm text-sm leading-relaxed ${
+                sender === 'user' 
+                ? 'bg-blue-600 text-white rounded-br-none font-bold' 
+                : 'bg-white text-slate-700 rounded-bl-none border border-slate-100 border-b-2'
+            }`;
+            bubble.innerHTML = text;
+            
+            wrapper.appendChild(bubble);
+            chatBox.appendChild(wrapper);
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        function toggleTyping(show, isSpeaking = false) {
+            statusIndicator.classList.toggle('hidden', !show);
+            voiceLabel.classList.toggle('hidden', !isSpeaking);
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        function toggleMute() {
+            gameState.isMuted = !gameState.isMuted;
+            const btn = document.getElementById('mute-btn');
+            btn.innerHTML = `<i data-lucide="${gameState.isMuted ? 'volume-x' : 'volume-2'}" class="w-5 h-5"></i>`;
+            lucide.createIcons();
+            if (gameState.isMuted && currentAudio) {
+                currentAudio.pause();
+            }
+        }
+
+        // --- TTS Engine (Gemini TTS) ---
+        
+        async function playVoice(text) {
+            if (gameState.isMuted) return;
+            
+            // Bersihkan teks dari emoji agar suara lebih natural
+            const cleanText = text.replace(/[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, '');
+
+            try {
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: `Katakan sebagai kasir ramah di toko: ${cleanText}` }] }],
+                        generationConfig: {
+                            responseModalities: ["AUDIO"],
+                            speechConfig: {
+                                voiceConfig: {
+                                    prebuiltVoiceConfig: { voiceName: "Kore" }
+                                }
+                            }
+                        }
+                    })
+                });
+
+                const result = await response.json();
+                const pcmData = result.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+                const mimeType = result.candidates?.[0]?.content?.parts?.[0]?.inlineData?.mimeType || "audio/L16;rate=24000";
+                
+                if (!pcmData) return;
+
+                // Ekstrak sample rate dari mimeType atau default 24000
+                const sampleRateMatch = mimeType.match(/rate=(\d+)/);
+                const sampleRate = sampleRateMatch ? parseInt(sampleRateMatch[1]) : 24000;
+
+                const audioBlob = pcmToWav(pcmData, sampleRate);
+                const audioUrl = URL.createObjectURL(audioBlob);
+                
+                if (currentAudio) currentAudio.pause();
+                currentAudio = new Audio(audioUrl);
+                
+                toggleTyping(true, true);
+                currentAudio.onended = () => toggleTyping(false, false);
+                await currentAudio.play();
+            } catch (error) {
+                console.error("TTS Error:", error);
+                toggleTyping(false, false);
+            }
+        }
+
+        function pcmToWav(base64Pcm, sampleRate) {
+            const binaryString = atob(base64Pcm);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) bytes[i] = binaryString.charCodeAt(i);
+            const pcm = new Int16Array(bytes.buffer);
+            
+            const buffer = new ArrayBuffer(44 + pcm.length * 2);
+            const view = new DataView(buffer);
+            const writeString = (offset, string) => {
+                for (let i = 0; i < string.length; i++) view.setUint8(offset + i, string.charCodeAt(i));
+            };
+            
+            writeString(0, 'RIFF');
+            view.setUint32(4, 36 + pcm.length * 2, true);
+            writeString(8, 'WAVE');
+            writeString(12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, 1, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * 2, true);
+            view.setUint16(32, 2, true);
+            view.setUint16(34, 16, true);
+            writeString(36, 'data');
+            view.setUint32(40, pcm.length * 2, true);
+            
+            let offset = 44;
+            for (let i = 0; i < pcm.length; i++, offset += 2) view.setInt16(offset, pcm[i], true);
+            return new Blob([buffer], { type: 'audio/wav' });
+        }
+
+        // --- AI Response Engine ---
+
+        async function getAIResponse(prompt) {
+            const systemPrompt = "Anda adalah Kak AI, kasir toko simulasi belanja yang ramah, sopan, dan sangat pintar matematika. " +
+                "Gunakan Bahasa Indonesia yang asyik, santai, dan penuh semangat (gunakan emoji seperti 🛒, 💰, ✨). " +
+                "Tugas utama: Memberikan feedback tentang jawaban belanjaan siswa, lalu segera memberikan SATU soal belanja berikutnya secara alami. " +
+                "Jangan gunakan format Markdown berat, gunakan teks bersih saja.";
+            
+            try {
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: prompt }] }],
+                        systemInstruction: { parts: [{ text: systemPrompt }] }
+                    })
+                });
+                const result = await response.json();
+                return result.candidates?.[0]?.content?.parts?.[0]?.text || "Wah, kasir lagi sibuk sebentar. Coba lagi yuk!";
+            } catch (error) {
+                return "Ups! Koneksi toko terganggu. Tarik napas sebentar ya!";
+            }
+        }
+
+        // --- Math & Shopping Logic ---
+
+        const shopItems = [
+            { name: 'Permen Pelangi', icon: '🍭' }, { name: 'Cokelat Susu', icon: '🍫' },
+            { name: 'Biskuit Renyah', icon: '🍪' }, { name: 'Jus Kotak', icon: '🧃' },
+            { name: 'Roti Bakar', icon: '🍞' }, { name: 'Jeruk Segar', icon: '🍊' },
+            { name: 'Apel Merah', icon: '🍎' }, { name: 'Buku Catatan', icon: '📓' },
+            { name: 'Pensil Warna', icon: '✏️' }, { name: 'Mobil Mainan', icon: '🚗' }
+        ];
+
+        function generateShoppingProblem(level) {
+            const item = shopItems[Math.floor(Math.random() * shopItems.length)];
+            const item2 = shopItems[Math.floor(Math.random() * shopItems.length)];
+
+            if (level === 1) {
+                // Warung: Penjumlahan sederhana koin kecil
+                let a = Math.floor(Math.random() * 15) + 5;
+                let b = Math.floor(Math.random() * 15) + 5;
+                return { 
+                    text: `Kamu mau beli ${item.icon} ${item.name} seharga ${a} koin dan ${item2.icon} ${item2.name} seharga ${b} koin. Berapa total belanjaanmu?`,
+                    answer: a + b
+                };
+            } else if (level === 2) {
+                // Mini Market: Menghitung Kembalian
+                let price = Math.floor(Math.random() * 45) + 15;
+                let pay = price <= 50 ? 50 : (price <= 100 ? 100 : 200);
+                if (price === pay) pay += 50; 
+                return {
+                    text: `Harga ${item.icon} ${item.name} adalah ${price} koin. Kamu membayar dengan uang ${pay} koin. Berapa kembalian yang harus Kak AI berikan?`,
+                    answer: pay - price
+                };
+            } else {
+                // Supermarket: Pembelian banyak (Perkalian)
+                let qty = Math.floor(Math.random() * 6) + 3;
+                let price = Math.floor(Math.random() * 12) + 4;
+                return {
+                    text: `Kamu butuh ${qty} buah ${item.icon} ${item.name} untuk stok di rumah. Jika harga satuannya ${price} koin, berapa total koin yang harus dibayar?`,
+                    answer: qty * price
+                };
+            }
+        }
+
+        function getNextQuestionText() {
+            const prob = generateShoppingProblem(gameState.level);
+            gameState.currentAnswer = prob.answer;
+            return prob.text;
+        }
+
+        async function startSession() {
+            gameState.active = true;
+            gameState.score = 0;
+            gameState.questionCount = 0;
+            updateStatsUI();
+            
+            levelSelector.classList.add('hidden');
+            inputContainer.classList.remove('hidden');
+            statsBar.classList.remove('hidden');
+            actionButtons.classList.remove('hidden');
+            
+            toggleTyping(true);
+            const firstQ = getNextQuestionText();
+            const msg = await getAIResponse(`Sapa pembeli dengan hangat di toko Level ${gameState.level}. Katakan kamu siap melayani. Berikan simulasi belanja pertama: ${firstQ}`);
+            toggleTyping(false);
+            
+            addMessage(msg);
+            playVoice(msg);
+            userInput.focus();
+        }
+
+        async function selectLevel(lv) {
+            gameState.level = lv;
+            addMessage(`Halo Kak AI! Saya mau belanja di Level ${lv}.`, 'user');
+            startSession();
+        }
+
+        function resetGame() {
+            gameState.active = false;
+            if (currentAudio) currentAudio.pause();
+            chatBox.innerHTML = "";
+            levelSelector.classList.remove('hidden');
+            inputContainer.classList.add('hidden');
+            statsBar.classList.add('hidden');
+            actionButtons.classList.add('hidden');
+            addMessage("Terima kasih sudah berbelanja hari ini! 🛒✨ Kak AI senang bisa membantumu menghitung. Pilih level lagi jika ingin kembali belanja ya!");
+        }
+
+        function updateStatsUI() {
+            document.getElementById('current-score').innerText = gameState.score;
+            document.getElementById('progress-text').innerText = gameState.questionCount;
+        }
+
+        async function sendMessage() {
+            const val = userInput.value.trim();
+            if (!val || !gameState.active) return;
+
+            const userVal = parseInt(val);
+            addMessage(val, 'user');
+            userInput.value = "";
+            gameState.questionCount++;
+            
+            const isCorrect = userVal === gameState.currentAnswer;
+            if (isCorrect) gameState.score += 10;
+            updateStatsUI();
+
+            toggleTyping(true);
+            
+            const nextQ = getNextQuestionText();
+            const prompt = `Pembeli menjawab "${val}". Jawaban benar: ${gameState.currentAnswer}. ` +
+                          `${isCorrect ? "Puji ketelitiannya" : "Jelaskan dengan ramah langkah menghitung yang benar"}. ` +
+                          `Lalu berikan simulasi belanja berikutnya: ${nextQ}`;
+
+            const aiRes = await getAIResponse(prompt);
+            toggleTyping(false);
+            
+            addMessage(aiRes);
+            playVoice(aiRes);
+
+            // Simpan skor tertinggi ke Firestore
+            if (window.saveScore) window.saveScore(gameState.score);
+        }
+
+        // Tampilan Awal
+        window.onload = () => {
+            addMessage("Selamat datang di Toko Kak AI! 👋💰<br><br>Aku akan membantumu belajar menghitung sambil simulasi berbelanja. Seru banget kan? Yuk, pilih level toko tempat kamu ingin berbelanja:");
+        }
+    </script>
+</body>
+</html>
